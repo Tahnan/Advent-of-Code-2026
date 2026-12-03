@@ -20,6 +20,16 @@ SECOND_TEST = """
 .##.#
 """.strip()
 
+THIRD_TEST = """
+#######
+#######
+#######
+#######
+#######
+#######
+#######
+""".strip()
+
 
 def parse_data(data):
     # pre-defined in case it's needed
@@ -31,14 +41,9 @@ def get_corners(x, y, size):
 
 
 def get_skew_corners(x1, y1, x2, y2):
-    corners = set()
     dx = x2 - x1
     dy = y2 - y1
-    for _ in range(2):
-        dx, dy = turn_cw((dx, dy))
-        x2, y2 = x2 + dx, y2 + dy
-        corners.add((x2, y2))
-    return corners
+    return {(x1 + dy, y1 - dx), (x2 + dy, y2 - dx)}
 
 
 def part_one(data=TEST_CASE, debug=False):
@@ -71,6 +76,19 @@ def part_two(data=TEST_CASE, debug=False):
     return len(found)
 
 
+def part_two_revised(data=TEST_CASE, debug=False):
+    grid = parse_data(data)
+    hashes = {coord for coord, content in grid.items() if content == '#'}
+    count = 0
+    for c1 in sorted(hashes):
+        hashes.discard(c1)
+        for c2 in hashes:
+            other_coords = get_skew_corners(*c1, *c2)
+            if other_coords.issubset(hashes):
+                count += 1
+    return count
+
+
 if __name__ == '__main__':
     import time
     day = Path(__file__).name[7:9]
@@ -83,8 +101,10 @@ if __name__ == '__main__':
         (part_one, {}),
         (part_one, {'data': DATA}),
         (part_two, {}),
-        (part_two, {'data': SECOND_TEST, 'debug': False}),
+        (part_two, {'data': SECOND_TEST}),
+        (part_two, {'data': THIRD_TEST}),
         (part_two, {'data': DATA}),
+        (part_two_revised, {'data': DATA}),
     ):
         start_time = time.monotonic()
         result = fn(**kwargs)
