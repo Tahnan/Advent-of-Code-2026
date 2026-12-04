@@ -5,6 +5,9 @@ import aoc_util
 TEST_CASE = """
 """.strip()
 
+# Replace this if there's a different test case for part 2
+TEST_CASE_2 = TEST_CASE
+
 
 def parse_data(data):
     # pre-defined in case it's needed
@@ -15,7 +18,7 @@ def part_one(data=TEST_CASE, debug=False):
     data = parse_data(data)
 
 
-def part_two(data=TEST_CASE, debug=False):
+def part_two(data=TEST_CASE_2, debug=False):
     data = parse_data(data)
 
 
