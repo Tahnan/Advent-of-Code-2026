@@ -34,12 +34,15 @@ def parse_data(data):
 
 def find_instructions(barcode, debug=False):
     for i in range(1, len(barcode) + 1):
-        intervals = [set(barcode[j::i]) - {'?'} for j in range(i)]
-        if debug:
-            print(barcode, i, intervals)
-        if all(len(ivl) <= 1 for ivl in intervals):
-            if debug:
-                print('-------')
+        buckets = {j: set() for j in range(i)}
+        for pos, color in enumerate(barcode):
+            if color == '?':
+                continue
+            bucket = buckets[pos % i]
+            bucket.add(color)
+            if len(bucket) > 1:
+                break
+        else:
             return i
     raise ValueError("Somehow no length found?")
 
