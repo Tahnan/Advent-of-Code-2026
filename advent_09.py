@@ -196,6 +196,7 @@ def fill_entire_schematic(schematic):
         for coord, tile in schematic.items():
             new_content = tile.determine_contents()
             if new_content is not None:
+                check_for_closed_loop(schematic, tile)
                 changed = True
 
     for tile in schematic.values():
@@ -208,26 +209,28 @@ def fill_entire_schematic(schematic):
         tile.contents = possibility
         try:
             fill_entire_schematic(schematic)
-            check_for_single_loop(schematic)
             return
         except ImpossibleState:
             schematic[(0, 0)].revert_provisional()
     raise ImpossibleState('No valid loop found')
 
 
-def check_for_single_loop(schematic):
-    for start in schematic.values():
-        if start.contents != '#':
-            break
-    else:
-        raise ImpossibleState('Oops all obstructions')
+def check_for_closed_loop(schematic, start):
+    if not any(t.contents == '.' for t in schematic.values()):
+        # ...then we've placed the last tile, and if we didn't have multiple
+        # loops before, we certainly don't now.
+        return
 
-    count = sum([1 for tile in schematic.values() if tile.contents != '#'])
-    seen = 0
+    # Given that we haven't placed the last tile: if this tile is part of a
+    # loop, raise an error.
     came_from = min(TRACE_CONN[start.contents])
     current = start
-    while seen == 0 or current is not start:
-        seen += 1
+    started = False
+    while not started or current is not start:
+        started = True
+        if current.contents == '.':
+            # Then we've run off the edge, so we don't have a loop
+            return
         new_direction, = TRACE_CONN[current.contents] - {came_from}
         if new_direction == 'U':
             current = current.above
@@ -243,18 +246,20 @@ def check_for_single_loop(schematic):
             came_from = 'L'
         else:
             raise ValueError('We are so lost.')
-    if seen != count:
-        raise ImpossibleState('Multiple loops.')
-
+    # If we got here--i.e., current is start--then we closed the loop.
+    raise ImpossibleState('Multiple loops.')
 
 
 def part_two(data=TEST_CASE_2, debug=False):
     board = parse_data(data)
     schematic = build_schematic(board)
-    fill_entire_schematic(schematic)
-    if debug:
-        board = copy_schematic_to_board(schematic, prettify=True)
-        print(board.to_text(sep=''), end='\n\n')
+    try:
+        fill_entire_schematic(schematic)
+    except Exception:
+        if debug:
+            board = copy_schematic_to_board(schematic, prettify=True)
+            print(board.to_text(sep=''), end='\n\n')
+        raise
     return microseconds_to_print(schematic)
 
 
@@ -272,7 +277,7 @@ if __name__ == '__main__':
         (part_one, {'data': DATA}),
         (part_two, {'data': SMALL_TEST_CASE, 'debug': True}),
         (part_two, {'debug': True}),
-        # (part_two, {'data': DATA}),
+        (part_two, {'data': DATA}),
     ):
         start_time = time.monotonic()
         result = fn(**kwargs)
