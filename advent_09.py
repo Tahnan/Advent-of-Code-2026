@@ -208,10 +208,44 @@ def fill_entire_schematic(schematic):
         tile.contents = possibility
         try:
             fill_entire_schematic(schematic)
+            check_for_single_loop(schematic)
             return
         except ImpossibleState:
             schematic[(0, 0)].revert_provisional()
     raise ImpossibleState('No valid loop found')
+
+
+def check_for_single_loop(schematic):
+    for start in schematic.values():
+        if start.contents != '#':
+            break
+    else:
+        raise ImpossibleState('Oops all obstructions')
+
+    count = sum([1 for tile in schematic.values() if tile.contents != '#'])
+    seen = 0
+    came_from = min(TRACE_CONN[start.contents])
+    current = start
+    while seen == 0 or current is not start:
+        seen += 1
+        new_direction, = TRACE_CONN[current.contents] - {came_from}
+        if new_direction == 'U':
+            current = current.above
+            came_from = 'D'
+        elif new_direction == 'D':
+            current = current.below
+            came_from = 'U'
+        elif new_direction == 'L':
+            current = current.left
+            came_from = 'R'
+        elif new_direction == 'R':
+            current = current.right
+            came_from = 'L'
+        else:
+            raise ValueError('We are so lost.')
+    if seen != count:
+        raise ImpossibleState('Multiple loops.')
+
 
 
 def part_two(data=TEST_CASE_2, debug=False):
@@ -237,7 +271,7 @@ if __name__ == '__main__':
         (part_one, {}),
         (part_one, {'data': DATA}),
         (part_two, {'data': SMALL_TEST_CASE, 'debug': True}),
-        (part_two, {}),
+        (part_two, {'debug': True}),
         # (part_two, {'data': DATA}),
     ):
         start_time = time.monotonic()
