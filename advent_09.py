@@ -1,3 +1,4 @@
+import itertools
 from pathlib import Path
 
 import aoc_util
@@ -31,6 +32,12 @@ TEST_CASE_2 = TEST_CASE
 TRACES = {'|': 2, '-': 3, 'F': 5, '7': 7, 'L': 11, 'J': 13}
 TRACE_CONN = {'|': {'U', 'D'}, '-': {'L', 'R'}, 'F': {'D', 'R'},
               '7': {'D', 'L'}, 'L': {'U', 'R'}, 'J': {'U', 'L'}}
+TRACE_TO_PRETTY = {'#': ' ', '.': '.', '|': '│', '-': '─',
+                   'F': '┌', '7': '┐', 'L': '└', 'J': '┘'}
+
+
+class ImpossibleState(ValueError):
+    pass
 
 
 class Tile:
@@ -41,6 +48,12 @@ class Tile:
         self.left = None
         self.right = None
 
+        # Provisional is a stack: if a new provisional loop has to start
+        # within a provisional loop, the tile puts its current contents onto
+        # the stack; when a provisional loop fails, it pops the most recent
+        # element off the stack.  (That's a stack, right?  I never took CS.)
+        self.provisional = []
+
     # Grids will be formed in reading order, so we only need two of these
     # (which is good; it keeps us from looping)
     def to_my_left(self, other):
@@ -50,6 +63,33 @@ class Tile:
     def above_me(self, other):
         self.above = other
         other.below = self
+
+    # If we have to start or revert a guess, let it propagate through the system
+    def start_provisional(self):
+        self.provisional.append(self.contents)
+        if self.right is not None:
+            self.right.start_provisional()
+        if self.left is None and self.below is not None:
+            self.below.start_provisional()
+
+    def revert_provisional(self):
+        if self.provisional:
+            self.contents = self.provisional.pop()
+        if self.right is not None:
+            self.right.revert_provisional()
+        if self.left is None and self.below is not None:
+            self.below.revert_provisional()
+
+    def generate_possible_contents(self):
+        neighbors = self.get_neighbor_connections()
+        if neighbors['yes']:
+            possible = itertools.product(neighbors['yes'], neighbors['maybe'])
+        else:
+            possible = itertools.combinations(neighbors['maybe'], 2)
+        for pair in possible:
+            contents, = [conn for conn, dirs in TRACE_CONN.items()
+                         if dirs == set(pair)]
+            yield contents
 
     @staticmethod
     def get_connection(other, its_dir_to_me):
@@ -66,12 +106,13 @@ class Tile:
         if self.contents != '.':
             return None
 
-        neighbors = {'no': set(), 'maybe': set(), 'yes': set()}
-        neighbors[self.get_connection(self.above, 'D')].add('U')
-        neighbors[self.get_connection(self.below, 'U')].add('D')
-        neighbors[self.get_connection(self.left, 'R')].add('L')
-        neighbors[self.get_connection(self.right, 'L')].add('R')
-        
+        neighbors = self.get_neighbor_connections()
+
+        if len(neighbors['yes']) > 2:
+            raise ImpossibleState('Too many yesses')
+        if len(neighbors['no']) > 2:
+            raise ImpossibleState('Too many nos')
+
         connections = neighbors['yes']
         if len(connections) < 2:
             connections = connections | neighbors['maybe']
@@ -82,6 +123,24 @@ class Tile:
         self.contents, = [conn for conn, dirs in TRACE_CONN.items()
                           if dirs == connections]
         return self.contents
+
+    def get_neighbor_connections(self):
+        neighbors = {'no': set(), 'maybe': set(), 'yes': set()}
+        neighbors[self.get_connection(self.above, 'D')].add('U')
+        neighbors[self.get_connection(self.below, 'U')].add('D')
+        neighbors[self.get_connection(self.left, 'R')].add('L')
+        neighbors[self.get_connection(self.right, 'L')].add('R')
+        return neighbors
+
+
+def copy_schematic_to_board(schematic, prettify=False):
+    board = Grid(schematic)
+    for coord, tile in board.items():
+        contents = tile.contents
+        if prettify:
+            contents = TRACE_TO_PRETTY[contents]
+        board[coord] = contents
+    return board
 
 
 def microseconds_to_print(grid):
@@ -99,6 +158,23 @@ def parse_data(data):
 
 def part_one(data=TEST_CASE, debug=False):
     board = parse_data(data)
+    schematic = build_schematic(board)
+    fill_schematic(schematic)
+    return microseconds_to_print(schematic)
+
+
+def fill_schematic(schematic):
+    # Returns nothing--updates schematic's tiles in place
+    changed = True
+    while changed:
+        changed = False
+        for coord, tile in schematic.items():
+            new_content = tile.determine_contents()
+            if new_content is not None:
+                changed = True
+
+
+def build_schematic(board):
     schematic = {}
     for (row, col), content in board.items():
         tile = Tile(content)
@@ -109,7 +185,11 @@ def part_one(data=TEST_CASE, debug=False):
         above = schematic.get((row - 1, col))
         if above:
             tile.above_me(above)
+    return schematic
 
+
+def fill_entire_schematic(schematic):
+    # Returns nothing--updates schematic's tiles in place
     changed = True
     while changed:
         changed = False
@@ -117,18 +197,31 @@ def part_one(data=TEST_CASE, debug=False):
             new_content = tile.determine_contents()
             if new_content is not None:
                 changed = True
-                if debug:
-                    print(f'> {coord} = {new_content}')
-        if debug:
-            for coord, tile in schematic.items():
-                board[coord] = tile.contents
-            print(board.to_text(sep=''), end='\n\n')
 
-    return microseconds_to_print(schematic)
+    for tile in schematic.values():
+        if tile.contents == '.':
+            break
+    else:
+        return
+    for possibility in tile.generate_possible_contents():
+        schematic[(0, 0)].start_provisional()
+        tile.contents = possibility
+        try:
+            fill_entire_schematic(schematic)
+            return
+        except ImpossibleState:
+            schematic[(0, 0)].revert_provisional()
+    raise ImpossibleState('No valid loop found')
 
 
 def part_two(data=TEST_CASE_2, debug=False):
-    data = parse_data(data)
+    board = parse_data(data)
+    schematic = build_schematic(board)
+    fill_entire_schematic(schematic)
+    if debug:
+        board = copy_schematic_to_board(schematic, prettify=True)
+        print(board.to_text(sep=''), end='\n\n')
+    return microseconds_to_print(schematic)
 
 
 if __name__ == '__main__':
@@ -140,11 +233,12 @@ if __name__ == '__main__':
 
     print('Starting:', time.ctime())
     for fn, kwargs in (
-        (part_one, {'data': SMALL_TEST_CASE, 'debug': True}),
+        (part_one, {'data': SMALL_TEST_CASE}),
         (part_one, {}),
         (part_one, {'data': DATA}),
+        (part_two, {'data': SMALL_TEST_CASE, 'debug': True}),
         (part_two, {}),
-        (part_two, {'data': DATA}),
+        # (part_two, {'data': DATA}),
     ):
         start_time = time.monotonic()
         result = fn(**kwargs)
